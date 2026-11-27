@@ -159,7 +159,11 @@ export default function MyProjectsScreen({ navigation }: Props) {
           />
         }
       >
-        <BrandLogo avatarUrl={avatarUrl} onAvatarTap={() => navigation.navigate('Tabs', { screen: 'Profile' })} />
+        <BrandLogo
+          avatarUrl={avatarUrl}
+          onLogoTap={() => navigation.navigate('Tabs', { screen: 'Explore' })}
+          onAvatarTap={() => navigation.navigate('Tabs', { screen: 'Profile' })}
+        />
         <Text style={styles.title}>Mis Proyectos</Text>
         <View style={{ marginTop: 18 }}>
           <SegmentedTabs

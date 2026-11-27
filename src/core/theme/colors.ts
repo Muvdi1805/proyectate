@@ -40,3 +40,4 @@ export const cardShadow = {
   shadowOffset: { width: 0, height: 7 },
   elevation: 4,
 };
+

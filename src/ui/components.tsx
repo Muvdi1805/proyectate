@@ -2,7 +2,6 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import {
-  ActivityIndicator,
   Image,
   Pressable,
   StyleProp,
@@ -11,7 +10,6 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { TextInput, TextInputProps } from 'react-native-paper';
 
 import { cardShadow, colors, gradient } from '@/src/core/theme/colors';
 import {
@@ -20,18 +18,52 @@ import {
   CREATED_PROJECT_STATUS_LABEL,
   CreatedProjectStatus,
 } from '@/src/features/project/domain/models';
+import {
+  Button,
+  ButtonProps,
+  ButtonVariant,
+  Card,
+  CardProps,
+  CardVariant,
+  Header,
+  HeaderProps,
+  HeaderVariant,
+  Input,
+  InputProps,
+  InputVariant,
+  TagChip,
+  TagChipProps,
+  TagChipVariant,
+} from './base';
+
+export {
+  Button,
+  Card,
+  Header,
+  TagChip,
+  Input,
+};
+
+export { layout, Spacer } from './layout';
+export type { SpacerProps } from './layout';
+
+export type {
+  ButtonProps,
+  ButtonVariant,
+  CardProps,
+  CardVariant,
+  HeaderProps,
+  HeaderVariant,
+  TagChipProps,
+  TagChipVariant,
+  InputProps,
+  InputVariant,
+};
+
+export const ScreenHeader = Header;
+export const AppTextInput = Input;
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
-
-export function Card({
-  children,
-  style,
-}: {
-  children: React.ReactNode;
-  style?: StyleProp<ViewStyle>;
-}) {
-  return <View style={[styles.card, style]}>{children}</View>;
-}
 
 export function Screen({
   children,
@@ -47,19 +79,37 @@ export function BrandLogo({
   avatarUrl,
   onAvatarTap,
   onNotificationsTap,
+  onLogoTap,
 }: {
   avatarUrl?: string;
   onAvatarTap?: () => void;
   onNotificationsTap?: () => void;
+  onLogoTap?: () => void;
 }) {
+  const wordmark = (
+    <View style={styles.wordmark}>
+      <View style={styles.wordmarkMark}>
+        <MaterialCommunityIcons name="orbit-variant" size={18} color={colors.primary} />
+      </View>
+      <Text style={styles.brandText}>proyectate</Text>
+    </View>
+  );
+
   return (
     <View style={styles.brandRow}>
-      <View style={styles.wordmark}>
-        <View style={styles.wordmarkMark}>
-          <MaterialCommunityIcons name="orbit-variant" size={18} color={colors.primary} />
-        </View>
-        <Text style={styles.brandText}>proyectate</Text>
-      </View>
+      {onLogoTap ? (
+        <Pressable
+          onPress={onLogoTap}
+          hitSlop={8}
+          style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Ir al inicio"
+        >
+          {wordmark}
+        </Pressable>
+      ) : (
+        wordmark
+      )}
       <View style={styles.brandActions}>
         {onNotificationsTap ? (
           <Pressable onPress={onNotificationsTap} hitSlop={8} style={styles.notificationButton}>
@@ -78,14 +128,7 @@ export function SectionLabel({ children }: { children: React.ReactNode }) {
   return <Text style={styles.sectionLabel}>{children}</Text>;
 }
 
-export function GradientButton({
-  label,
-  icon,
-  onPress,
-  loading = false,
-  disabled = false,
-  style,
-}: {
+export function GradientButton(props: {
   label: string;
   icon?: IconName;
   onPress: () => void;
@@ -93,75 +136,17 @@ export function GradientButton({
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  return (
-    <Pressable
-      onPress={disabled || loading ? undefined : onPress}
-      style={({ pressed }) => [
-        style,
-        { opacity: disabled || loading ? 0.65 : pressed ? 0.9 : 1 },
-      ]}
-    >
-      <LinearGradient
-        colors={[...gradient]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 0 }}
-        style={styles.gradientButton}
-      >
-        {loading ? (
-          <ActivityIndicator color={colors.white} size="small" />
-        ) : (
-          <View style={styles.buttonRow}>
-            <Text style={styles.gradientButtonText}>{label}</Text>
-            {icon ? (
-              <MaterialCommunityIcons
-                name={icon}
-                size={18}
-                color={colors.white}
-                style={{ marginLeft: 8 }}
-              />
-            ) : null}
-          </View>
-        )}
-      </LinearGradient>
-    </Pressable>
-  );
+  return <Button variant="primary" iconPosition="right" {...props} />;
 }
 
-export function OutlineButton({
-  label,
-  icon,
-  onPress,
-  color = colors.primaryDark,
-  disabled = false,
-}: {
+export function OutlineButton(props: {
   label: string;
   icon?: IconName;
   onPress: () => void;
   color?: string;
   disabled?: boolean;
 }) {
-  return (
-    <Pressable
-      onPress={disabled ? undefined : onPress}
-      style={[
-        styles.outlineButton,
-        { borderColor: color },
-        disabled && { opacity: 0.5 },
-      ]}
-    >
-      <View style={styles.buttonRow}>
-        {icon ? (
-          <MaterialCommunityIcons
-            name={icon}
-            size={17}
-            color={color}
-            style={{ marginRight: 6 }}
-          />
-        ) : null}
-        <Text style={[styles.outlineButtonText, { color }]}>{label}</Text>
-      </View>
-    </Pressable>
-  );
+  return <Button variant="outline" iconPosition="left" {...props} />;
 }
 
 export function Avatar({
@@ -199,19 +184,6 @@ export function Avatar({
   );
 }
 
-export function TagChip({
-  label,
-  accent = false,
-}: {
-  label: string;
-  accent?: boolean;
-}) {
-  return (
-    <View style={[styles.tag, accent ? styles.tagAccent : styles.tagNeutral]}>
-      <Text style={[styles.tagText, accent && { color: colors.primaryDark }]}>{label}</Text>
-    </View>
-  );
-}
 
 export function StatusBadge({
   kind,
@@ -324,29 +296,6 @@ export function EmptyState({
   );
 }
 
-export function AppTextInput({
-  label,
-  icon,
-  style,
-  ...props
-}: TextInputProps & { label: string; icon?: IconName }) {
-  return (
-    <TextInput
-      mode="outlined"
-      label={label}
-      style={[{ backgroundColor: colors.inputFill }, style]}
-      outlineColor={colors.border}
-      activeOutlineColor={colors.primary}
-      textColor={colors.text}
-      left={
-        icon ? (
-          <TextInput.Icon icon={() => <MaterialCommunityIcons name={icon} size={20} color={colors.primary} />} />
-        ) : undefined
-      }
-      {...props}
-    />
-  );
-}
 
 export function CircleIconButton({
   icon,
@@ -364,28 +313,6 @@ export function CircleIconButton({
   );
 }
 
-export function ScreenHeader({
-  title,
-  subtitle,
-  onBack,
-  right,
-}: {
-  title: string;
-  subtitle?: string;
-  onBack?: () => void;
-  right?: React.ReactNode;
-}) {
-  return (
-    <View style={styles.headerRow}>
-      {onBack ? <CircleIconButton icon="arrow-left" onPress={onBack} /> : null}
-      <View style={{ flex: 1, marginLeft: onBack ? 14 : 0 }}>
-        {subtitle ? <Text style={styles.headerSubtitle}>{subtitle}</Text> : null}
-        <Text style={styles.headerTitle}>{title}</Text>
-      </View>
-      {right}
-    </View>
-  );
-}
 
 export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
