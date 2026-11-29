@@ -28,10 +28,12 @@ import { colors } from '@/src/core/theme/colors';
 import { useAuth } from '@/src/features/auth/AuthContext';
 import { CommunityRepository } from '@/src/features/community/data/CommunityRepository';
 import { ValidationPost } from '@/src/features/community/domain/models';
+import { useAvatarUrl } from '@/src/features/profile/useAvatarUrl';
 import { useUnreadNotifications } from '@/src/features/social/hooks/useUnreadNotifications';
 import { useUnreadMessages } from '@/src/features/social/hooks/useUnreadMessages';
 import { RootStackParamList, TabParamList } from '@/src/navigation/types';
 import { Avatar } from '@/src/ui/components';
+import { useDialog } from '@/src/ui/dialogs';
 import { useFeedback } from '@/src/ui/feedback';
 
 type Props = CompositeScreenProps<
@@ -40,6 +42,21 @@ type Props = CompositeScreenProps<
 >;
 
 const FILTERS = ['Para ti', 'Recientes', 'Preguntas', 'Encuestas'];
+
+type MenuAction = 'share' | 'hide' | 'report' | 'delete';
+const MENU_OPTIONS: Record<
+  MenuAction,
+  {
+    key: MenuAction;
+    icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+    label: string;
+  }
+> = {
+  share: { key: 'share', icon: 'send-outline', label: 'Compartir' },
+  hide: { key: 'hide', icon: 'eye-off-outline', label: 'Ocultar publicación' },
+  report: { key: 'report', icon: 'flag-outline', label: 'Reportar' },
+  delete: { key: 'delete', icon: 'trash-can-outline', label: 'Eliminar publicación' },
+};
 
 export default function ValidationScreen({ navigation }: Props) {
   const { user } = useAuth();
@@ -66,6 +83,13 @@ export default function ValidationScreen({ navigation }: Props) {
   const [isPoll, setIsPoll] = useState(false);
   const [pollOptions, setPollOptions] = useState(['', '']);
   const [submitting, setSubmitting] = useState(false);
+
+  // "..." menu state
+  const [menuPost, setMenuPost] = useState<ValidationPost | null>(null);
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const { confirm } = useDialog();
+  const myId = user?.userId || user?.id || '';
+  const myAvatarUrl = useAvatarUrl();
 
   const load = useCallback(async () => {
     try {
@@ -113,6 +137,41 @@ export default function ValidationScreen({ navigation }: Props) {
       // ignore
     }
   };
+
+  const handleMenuAction = async (action: MenuAction) => {
+    const post = menuPost;
+    setMenuPost(null);
+    if (!post) return;
+
+    if (action === 'share') {
+      handleShare(post);
+    } else if (action === 'hide') {
+      setHiddenIds((curr) => new Set(curr).add(post.id));
+      showSuccess('Publicación oculta', 'Ya no verás esta publicación en tu feed.');
+    } else if (action === 'report') {
+      showSuccess('Reporte enviado', 'Gracias, revisaremos esta publicación.');
+    } else if (action === 'delete') {
+      const ok = await confirm({
+        title: 'Eliminar publicación',
+        message: `¿Eliminar "${post.title}"? Esta acción no se puede deshacer.`,
+        confirmText: 'Eliminar',
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await repo.deleteValidationPost(post.id);
+        setPosts((curr) => curr.filter((p) => p.id !== post.id));
+        showSuccess('Publicación eliminada', 'Tu publicación fue eliminada.');
+      } catch (err) {
+        showError('No se pudo eliminar', err);
+      }
+    }
+  };
+
+  const visiblePosts = useMemo(
+    () => posts.filter((p) => !hiddenIds.has(p.id)),
+    [posts, hiddenIds],
+  );
 
   const handleCreatePost = async () => {
     if (!postContent.trim() || submitting) return;
@@ -210,7 +269,7 @@ export default function ValidationScreen({ navigation }: Props) {
 
       {/* Input Banner to create an update */}
       <View style={styles.inputCard}>
-        <Avatar url={user?.avatarUrl} size={36} />
+        <Avatar url={myAvatarUrl ?? user?.avatarUrl} name={user?.name} size={36} />
         <Pressable
           style={styles.inputFakeField}
           onPress={() => setModalVisible(true)}
@@ -252,7 +311,7 @@ export default function ValidationScreen({ navigation }: Props) {
         </View>
       ) : (
         <FlatList
-          data={posts}
+          data={visiblePosts}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.feedList}
           refreshControl={
@@ -287,11 +346,18 @@ export default function ValidationScreen({ navigation }: Props) {
                       })}
                     </Text>
                   </View>
-                  <MaterialCommunityIcons
-                    name="dots-horizontal"
-                    size={20}
-                    color={colors.muted}
-                  />
+                  <Pressable
+                    hitSlop={10}
+                    style={styles.dotsBtn}
+                    onPress={() => setMenuPost(item)}
+                    accessibilityLabel="Más opciones"
+                  >
+                    <MaterialCommunityIcons
+                      name="dots-horizontal"
+                      size={20}
+                      color={colors.muted}
+                    />
+                  </Pressable>
                 </View>
 
                 {/* Content */}
@@ -387,6 +453,50 @@ export default function ValidationScreen({ navigation }: Props) {
           }}
         />
       )}
+
+      {/* Modal: "..." options for a post */}
+      <Modal
+        visible={!!menuPost}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setMenuPost(null)}
+      >
+        <Pressable style={styles.menuOverlay} onPress={() => setMenuPost(null)}>
+          <Pressable style={styles.menuSheet} onPress={() => {}}>
+            <Text style={styles.menuTitle} numberOfLines={1}>
+              {menuPost?.title}
+            </Text>
+            {[
+              MENU_OPTIONS.share,
+              MENU_OPTIONS.hide,
+              menuPost && menuPost.authorId === myId
+                ? MENU_OPTIONS.delete
+                : MENU_OPTIONS.report,
+            ].map((opt) => {
+              const danger = opt.key === 'delete' || opt.key === 'report';
+              return (
+                <Pressable
+                  key={opt.key}
+                  style={styles.menuItem}
+                  onPress={() => handleMenuAction(opt.key)}
+                >
+                  <MaterialCommunityIcons
+                    name={opt.icon}
+                    size={20}
+                    color={danger ? colors.error : colors.text}
+                  />
+                  <Text style={[styles.menuItemText, danger && { color: colors.error }]}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            <Pressable style={styles.menuCancel} onPress={() => setMenuPost(null)}>
+              <Text style={styles.menuCancelText}>Cancelar</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {/* Modal: Compartir Avance */}
       <Modal
@@ -542,6 +652,52 @@ export default function ValidationScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  dotsBtn: {
+    padding: 4,
+    borderRadius: 12,
+  },
+  menuOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    justifyContent: 'flex-end',
+  },
+  menuSheet: {
+    backgroundColor: colors.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 28,
+  },
+  menuTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.muted,
+    marginBottom: 8,
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 14,
+  },
+  menuItemText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  menuCancel: {
+    marginTop: 8,
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderRadius: 14,
+    backgroundColor: colors.chipBg,
+  },
+  menuCancelText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.muted,
+  },
   safe: {
     flex: 1,
     backgroundColor: colors.cream,

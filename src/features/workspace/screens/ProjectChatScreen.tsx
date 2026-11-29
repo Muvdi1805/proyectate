@@ -238,7 +238,9 @@ function MessageBubble({
     >
       {!mine ? (
         <View style={styles.avatarSlot}>
-          {showSender ? <Avatar uri={avatarUrl} size={30} /> : null}
+          {showSender ? (
+            <Avatar uri={avatarUrl} name={message.senderName} size={30} />
+          ) : null}
         </View>
       ) : null}
       <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>

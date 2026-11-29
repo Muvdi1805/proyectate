@@ -17,6 +17,7 @@ import { TOKENS } from '@/src/core/di/tokens';
 import { colors } from '@/src/core/theme/colors';
 import {
   ConnectionRequest,
+  ConnectionStatus,
   DiscoverPerson,
 } from '@/src/features/social/domain/models';
 import { SocialRepository } from '@/src/features/social/data/SocialRepository';
@@ -48,20 +49,19 @@ export default function ConnectionsScreen({ navigation }: any) {
   const [discoverList, setDiscoverList] = useState<DiscoverPerson[]>([]);
   const [connectionsList, setConnectionsList] = useState<DiscoverPerson[]>([]);
   const [requestsList, setRequestsList] = useState<ConnectionRequest[]>([]);
+  const [sentList, setSentList] = useState<DiscoverPerson[]>([]);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const { hasUnread } = useUnreadNotifications();
   const { hasUnreadMessages } = useUnreadMessages();
 
   const load = useCallback(async () => {
     try {
-      const [disc, conns, reqs] = await Promise.all([
-        repo.getDiscoverPeople(),
-        repo.getAcceptedConnections(),
-        repo.getConnectionRequests(),
-      ]);
-      setDiscoverList(disc);
-      setConnectionsList(conns);
-      setRequestsList(reqs);
+      const graph = await repo.getSocialGraph();
+      setDiscoverList(graph.people);
+      setConnectionsList(graph.connections);
+      setRequestsList(graph.received);
+      setSentList(graph.sent);
     } catch {
       // ignore
     } finally {
@@ -76,36 +76,71 @@ export default function ConnectionsScreen({ navigation }: any) {
   );
 
   const handleConnect = async (person: DiscoverPerson) => {
+    if (busyId) return;
+    setBusyId(person.id);
     try {
-      await repo.createConnectionRequest(person.id);
-      setDiscoverList((curr) =>
-        curr.map((p) => (p.id === person.id ? { ...p, status: 'connected' } : p)),
-      );
-      setConnectionsList((curr) => [...curr, { ...person, status: 'connected' }]);
-      showSuccess('Conexión enviada', `Ahora estás conectado con ${person.name}.`);
+      const status = await repo.createConnectionRequest(person.id);
+      await load();
+      if (status === 'connected') {
+        showSuccess('Conexión aceptada', `Ahora estás conectado con ${person.name}.`);
+      } else {
+        showSuccess(
+          'Solicitud enviada',
+          `${person.name} debe aceptar tu solicitud de amistad.`,
+        );
+      }
     } catch (err) {
-      showError('Error al conectar', err);
+      showError('No se pudo enviar la solicitud', err);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCancel = async (person: DiscoverPerson) => {
+    if (busyId) return;
+    setBusyId(person.id);
+    try {
+      await repo.cancelConnectionRequest(person.id);
+      await load();
+      showSuccess('Solicitud cancelada', `Retiraste tu solicitud a ${person.name}.`);
+    } catch (err) {
+      showError('No se pudo cancelar', err);
+    } finally {
+      setBusyId(null);
     }
   };
 
   const handleAccept = async (req: ConnectionRequest) => {
+    if (busyId) return;
+    setBusyId(req.senderId);
     try {
       await repo.respondToConnectionRequest(req.id, 'accepted');
-      setRequestsList((curr) => curr.filter((r) => r.id !== req.id));
       await load();
       showSuccess('Conexión aceptada', `Ahora puedes chatear con ${req.senderName}.`);
     } catch (err) {
-      showError('Error', err);
+      showError('No se pudo aceptar', err);
+    } finally {
+      setBusyId(null);
     }
   };
 
   const handleDecline = async (req: ConnectionRequest) => {
+    if (busyId) return;
+    setBusyId(req.senderId);
     try {
       await repo.respondToConnectionRequest(req.id, 'declined');
-      setRequestsList((curr) => curr.filter((r) => r.id !== req.id));
-    } catch {
-      // ignore
+      await load();
+    } catch (err) {
+      showError('No se pudo rechazar', err);
+    } finally {
+      setBusyId(null);
     }
+  };
+
+  const onPersonAction = (person: DiscoverPerson) => {
+    if (person.status === 'none') handleConnect(person);
+    else if (person.status === 'pending') handleCancel(person);
+    else if (person.status === 'incoming') setTab('requests');
   };
 
   const filteredDiscover = useMemo(() => {
@@ -253,7 +288,7 @@ export default function ConnectionsScreen({ navigation }: any) {
               .join('')
               .toUpperCase();
             const color = getAvatarColor(person.id);
-            const isConnected = person.status === 'connected';
+            const action = STATUS_ACTION[person.status];
 
             return (
               <View key={person.id} style={styles.personCard}>
@@ -274,17 +309,24 @@ export default function ConnectionsScreen({ navigation }: any) {
                 </View>
 
                 <Pressable
-                  style={[
-                    styles.connectBtn,
-                    isConnected && styles.connectBtnConnected,
-                  ]}
-                  onPress={() => !isConnected && handleConnect(person)}
+                  style={[styles.statusBtn, { backgroundColor: action.bg }]}
+                  disabled={person.status === 'connected' || busyId === person.id}
+                  onPress={() => onPersonAction(person)}
                 >
-                  <MaterialCommunityIcons
-                    name={isConnected ? 'check' : 'plus'}
-                    size={20}
-                    color={isConnected ? '#2E7D32' : colors.primary}
-                  />
+                  {busyId === person.id ? (
+                    <ActivityIndicator size="small" color={action.color} />
+                  ) : (
+                    <>
+                      <MaterialCommunityIcons
+                        name={action.icon}
+                        size={16}
+                        color={action.color}
+                      />
+                      <Text style={[styles.statusBtnText, { color: action.color }]}>
+                        {action.label}
+                      </Text>
+                    </>
+                  )}
                 </Pressable>
               </View>
             );
@@ -348,6 +390,7 @@ export default function ConnectionsScreen({ navigation }: any) {
         </ScrollView>
       ) : (
         <ScrollView contentContainerStyle={styles.scrollContent}>
+          <Text style={styles.sectionKicker}>RECIBIDAS</Text>
           {requestsList.length === 0 ? (
             <View style={styles.empty}>
               <MaterialCommunityIcons
@@ -398,11 +441,67 @@ export default function ConnectionsScreen({ navigation }: any) {
               );
             })
           )}
+
+          <Text style={[styles.sectionKicker, { marginTop: 18 }]}>
+            ENVIADAS · ESPERANDO RESPUESTA
+          </Text>
+          {sentList.length === 0 ? (
+            <Text style={styles.emptyDescLeft}>
+              No tienes solicitudes enviadas pendientes.
+            </Text>
+          ) : (
+            sentList.map((person) => {
+              const initials = person.name
+                .split(' ')
+                .map((w) => w[0])
+                .slice(0, 2)
+                .join('')
+                .toUpperCase();
+              return (
+                <View key={person.id} style={styles.personCard}>
+                  <View
+                    style={[
+                      styles.avatarBox,
+                      { backgroundColor: getAvatarColor(person.id) },
+                    ]}
+                  >
+                    <Text style={styles.avatarText}>{initials}</Text>
+                  </View>
+                  <View style={styles.personInfo}>
+                    <Text style={styles.personName}>{person.name}</Text>
+                    <Text style={styles.personCareer}>Pendiente de aceptar</Text>
+                  </View>
+                  <Pressable
+                    style={styles.laterBtn}
+                    disabled={busyId === person.id}
+                    onPress={() => handleCancel(person)}
+                  >
+                    <Text style={styles.laterBtnText}>Cancelar</Text>
+                  </Pressable>
+                </View>
+              );
+            })
+          )}
         </ScrollView>
       )}
     </SafeAreaView>
   );
 }
+
+const STATUS_ACTION: Record<
+  ConnectionStatus,
+  {
+    label: string;
+    icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+    color: string;
+    bg: string;
+  }
+> = {
+  none: { label: 'Conectar', icon: 'account-plus-outline', color: colors.primary, bg: '#F3E8FF' },
+  pending: { label: 'Pendiente', icon: 'clock-outline', color: '#B26A00', bg: '#FFF3E0' },
+  incoming: { label: 'Responder', icon: 'account-question-outline', color: '#00897B', bg: '#E0F2F1' },
+  connected: { label: 'Amigos', icon: 'check', color: '#2E7D32', bg: '#E8F5E9' },
+};
 
 const styles = StyleSheet.create({
   safe: {
@@ -619,16 +718,30 @@ const styles = StyleSheet.create({
     color: colors.textSoft,
     fontWeight: '600',
   },
-  connectBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: '#F3E8FF',
+  statusBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
+    minWidth: 96,
+    height: 34,
+    paddingHorizontal: 10,
+    borderRadius: 12,
   },
-  connectBtnConnected: {
-    backgroundColor: '#E8F5E9',
+  statusBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  sectionKicker: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 1,
+    color: colors.primary,
+    marginBottom: 10,
+  },
+  emptyDescLeft: {
+    fontSize: 12.5,
+    color: colors.muted,
   },
   chatBtn: {
     width: 36,

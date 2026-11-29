@@ -11,6 +11,7 @@ import {
   ViewStyle,
 } from 'react-native';
 
+import { resolveAvatarUrl } from '@/src/core/roble/constants';
 import { cardShadow, colors, gradient } from '@/src/core/theme/colors';
 import {
   APPLICATION_STATUS_LABEL,
@@ -77,11 +78,13 @@ export function Screen({
 
 export function BrandLogo({
   avatarUrl,
+  avatarName,
   onAvatarTap,
   onNotificationsTap,
   onLogoTap,
 }: {
   avatarUrl?: string;
+  avatarName?: string | null;
   onAvatarTap?: () => void;
   onNotificationsTap?: () => void;
   onLogoTap?: () => void;
@@ -117,7 +120,7 @@ export function BrandLogo({
           </Pressable>
         ) : null}
         <Pressable onPress={onAvatarTap} hitSlop={8}>
-          <Avatar uri={avatarUrl} size={40} />
+          <Avatar uri={avatarUrl} name={avatarName} size={40} />
         </Pressable>
       </View>
     </View>
@@ -149,16 +152,44 @@ export function OutlineButton(props: {
   return <Button variant="outline" iconPosition="left" {...props} />;
 }
 
+const AVATAR_PALETTE = ['#8E24AA', '#5E35B1', '#1E88E5', '#00897B', '#43A047', '#F4511E', '#D81B60'];
+
+/** Up to two initials from a name: "Laura Martínez" -> "LM". */
+export function initialsOf(name?: string | null): string {
+  return (name ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0].toUpperCase())
+    .join('');
+}
+
+/** Stable color per name, so each person keeps the same color. */
+function avatarColorOf(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash << 5) - hash + name.charCodeAt(i);
+  }
+  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
+}
+
+/**
+ * Shows the person's photo; without a real photo it shows the initials of
+ * `name` on a colored circle, or a neutral icon when there is no name.
+ */
 export function Avatar({
   uri,
   url,
+  name,
   size = 44,
 }: {
   uri?: string | null;
   url?: string | null;
+  name?: string | null;
   size?: number;
 }) {
-  const imageUri = uri || url;
+  const imageUri = resolveAvatarUrl(uri) || resolveAvatarUrl(url);
   const radius = size / 2;
   if (imageUri) {
     return (
@@ -166,6 +197,28 @@ export function Avatar({
         source={{ uri: imageUri }}
         style={{ width: size, height: size, borderRadius: radius, backgroundColor: colors.avatarBg }}
       />
+    );
+  }
+  const initials = initialsOf(name);
+  if (initials) {
+    return (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: radius,
+          backgroundColor: avatarColorOf(name ?? ''),
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Text
+          style={{ color: colors.white, fontWeight: '800', fontSize: size * 0.38 }}
+          numberOfLines={1}
+        >
+          {initials}
+        </Text>
+      </View>
     );
   }
   return (

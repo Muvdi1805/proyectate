@@ -7,10 +7,13 @@ import {
   FOR_YOU_CATEGORY,
   Project,
   ProjectMember,
+  ProjectPost,
+  ProjectPostKind,
   ProjectRole,
 } from '../domain/models';
 
 const NO_USER = '00000000-0000-0000-0000-000000000000';
+const PROJECT_POST_TABLE = 'project_post';
 
 interface Lookups {
   collaborators: Map<string, RobleRecord>;
@@ -162,6 +165,139 @@ export class ExploreRepository {
     }
 
     throw new Error(`Proyecto no encontrado: ${id}`);
+  }
+
+  /**
+   * True when the current user was accepted into the project: they have a
+   * `project_member` row or an application with status `accepted`.
+   */
+  async isMember(projectId: string): Promise<boolean> {
+    const userId = this.roble.currentUserId;
+    if (!userId || !projectId) return false;
+
+    try {
+      const members = await this.roble.client.read('project_member', {
+        project_id: projectId,
+        collaborator_id: userId,
+      });
+      if (members.length) return true;
+    } catch {
+      // Fall through to applications.
+    }
+
+    try {
+      const applications = await this.roble.client.read('application', {
+        project_id: projectId,
+        applicant_id: userId,
+      });
+      return applications.some((row) => String(row.status ?? '') === 'accepted');
+    } catch {
+      return false;
+    }
+  }
+
+  // ----------------------------------------------------
+  // AVANCES Y COMUNIDAD (tabla `project_post`)
+  // ----------------------------------------------------
+
+  /** All posts of a project (updates, comments and replies), oldest first. */
+  async getProjectPosts(projectId: string): Promise<ProjectPost[]> {
+    let rows: RobleRecord[] = [];
+    try {
+      rows = await this.roble.client.read(PROJECT_POST_TABLE, { project_id: projectId });
+    } catch {
+      return [];
+    }
+    return rows
+      .map((row): ProjectPost => {
+        const kind = String(row.kind ?? 'comment');
+        const created = new Date(String(row.created_at ?? ''));
+        return {
+          id: String(row._id ?? row.id ?? ''),
+          projectId: String(row.project_id ?? projectId),
+          kind: kind === 'update' || kind === 'reply' ? kind : 'comment',
+          parentId: row.parent_id ? String(row.parent_id) : null,
+          authorId: String(row.author_id ?? ''),
+          authorName: String(row.author_name ?? 'Colaborador'),
+          content: String(row.content ?? ''),
+          createdAt: Number.isNaN(created.getTime()) ? new Date(0) : created,
+        };
+      })
+      .filter((post) => post.id && post.content)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }
+
+  /** True for the project's owner or an accepted member. */
+  async canManageProject(projectId: string): Promise<boolean> {
+    const userId = this.roble.currentUserId;
+    if (!userId) return false;
+    if (await this.isMember(projectId)) return true;
+    try {
+      const project = await this.getProjectById(projectId);
+      return project.authorId === userId;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Team progress post for the "Avances" tab. Members and owner only. */
+  createProjectUpdate(projectId: string, content: string): Promise<ProjectPost> {
+    return this.createProjectPost(projectId, 'update', content, null, true);
+  }
+
+  /** Opinion or idea for the "Comunidad" tab. Any signed-in user. */
+  createProjectComment(projectId: string, content: string): Promise<ProjectPost> {
+    return this.createProjectPost(projectId, 'comment', content, null, false);
+  }
+
+  /** Team answer to a community comment. Members and owner only. */
+  replyToProjectComment(
+    projectId: string,
+    commentId: string,
+    content: string,
+  ): Promise<ProjectPost> {
+    return this.createProjectPost(projectId, 'reply', content, commentId, true);
+  }
+
+  private async createProjectPost(
+    projectId: string,
+    kind: ProjectPostKind,
+    content: string,
+    parentId: string | null,
+    teamOnly: boolean,
+  ): Promise<ProjectPost> {
+    const userId = this.roble.currentUserId;
+    if (!userId) throw new Error('Inicia sesión para publicar.');
+    const text = content.trim();
+    if (!text) throw new Error('Escribe algo antes de publicar.');
+    if (teamOnly && !(await this.canManageProject(projectId))) {
+      throw new Error('Solo los miembros del proyecto pueden hacer esto.');
+    }
+
+    const cached = this.roble.cachedUser;
+    const authorName = String(cached?.name ?? cached?.userName ?? 'Colaborador');
+    const createdAt = new Date();
+
+    const created = await this.roble.client.create(PROJECT_POST_TABLE, {
+      project_id: projectId,
+      kind,
+      parent_id: parentId,
+      author_id: userId,
+      author_name: authorName,
+      content: text,
+      created_at: createdAt.toISOString(),
+    });
+
+    return {
+      id: String(created?._id ?? created?.id ?? `${Date.now()}`),
+      projectId,
+      kind,
+      parentId,
+      authorId: userId,
+      authorName,
+      content: text,
+      createdAt,
+    };
   }
 
   async requestToJoin(projectId: string, role?: string | null): Promise<void> {

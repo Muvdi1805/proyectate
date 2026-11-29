@@ -649,7 +649,7 @@ function TeamStack({ members }: { members: WorkspaceMember[] }) {
             borderRadius: 17,
           }}
         >
-          <Avatar uri={member.avatarUrl} size={30} />
+          <Avatar uri={member.avatarUrl} name={member.name} size={30} />
         </View>
       ))}
       {extra > 0 ? (

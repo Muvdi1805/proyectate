@@ -110,6 +110,7 @@ export default function HomeScreen({ navigation }: Props) {
         >
           <BrandLogo
             avatarUrl={profile?.avatarUrl}
+            avatarName={profile?.name}
             onAvatarTap={() => navigation.navigate('Profile')}
             onNotificationsTap={() => navigation.navigate('Notifications')}
           />
@@ -232,7 +233,7 @@ function EnrolledProjectCard({
   return (
     <Card>
       <View style={styles.authorRow}>
-        <Avatar uri={project.authorAvatarUrl} size={40} />
+        <Avatar uri={project.authorAvatarUrl} name={project.authorName} size={40} />
         <View style={{ flex: 1, marginLeft: 12 }}>
           <Text style={styles.authorName}>{project.authorName}</Text>
           <Text style={styles.authorRole}>Creador</Text>

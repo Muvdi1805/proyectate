@@ -76,7 +76,7 @@ export default function PublicProfileScreen({ navigation, route }: Props) {
         </View>
 
         <View style={styles.profileCard}>
-          <Avatar uri={avatarUrl} size={92} />
+          <Avatar uri={avatarUrl} name={name} size={92} />
           <Text style={styles.name}>{name}</Text>
           {profile?.accountType &&
           career === ACCOUNT_TYPE_LABEL[profile.accountType] ? null : (

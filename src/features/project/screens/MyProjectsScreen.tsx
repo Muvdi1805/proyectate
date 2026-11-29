@@ -37,6 +37,7 @@ import {
 import { useDialog } from '@/src/ui/dialogs';
 import { useFeedback } from '@/src/ui/feedback';
 import { useAvatarUrl } from '@/src/features/profile/useAvatarUrl';
+import { useAuth } from '@/src/features/auth/AuthContext';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'MyProjects'>;
 
@@ -51,6 +52,7 @@ export default function MyProjectsScreen({ navigation }: Props) {
   const { confirm } = useDialog();
   const { showSuccess, showError } = useFeedback();
   const avatarUrl = useAvatarUrl();
+  const { user } = useAuth();
 
   const [tab, setTab] = useState<Tab>('applied');
   const [created, setCreated] = useState<CreatedProject[]>([]);
@@ -161,6 +163,7 @@ export default function MyProjectsScreen({ navigation }: Props) {
       >
         <BrandLogo
           avatarUrl={avatarUrl}
+          avatarName={user?.name}
           onLogoTap={() => navigation.navigate('Tabs', { screen: 'Explore' })}
           onAvatarTap={() => navigation.navigate('Tabs', { screen: 'Profile' })}
         />
@@ -366,7 +369,7 @@ function AppliedProjectCard({
   return (
     <Card>
       <View style={styles.authorRow}>
-        <Avatar uri={project.authorAvatarUrl} size={40} />
+        <Avatar uri={project.authorAvatarUrl} name={project.authorName} size={40} />
         <View style={{ flex: 1, marginLeft: 12 }}>
           <Text style={styles.authorName}>{project.authorName}</Text>
           <Text style={styles.authorRole}>Creador</Text>

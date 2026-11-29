@@ -27,6 +27,25 @@ export interface Project {
   requestedToJoin: boolean;
 }
 
+/**
+ * A post on a project's page, stored in the `project_post` table:
+ * - update:  progress the team publishes in "Avances" (members only)
+ * - comment: an opinion or idea anyone leaves in "Comunidad"
+ * - reply:   a team answer to a comment (members only), `parentId` = comment
+ */
+export type ProjectPostKind = 'update' | 'comment' | 'reply';
+
+export interface ProjectPost {
+  id: string;
+  projectId: string;
+  kind: ProjectPostKind;
+  parentId: string | null;
+  authorId: string;
+  authorName: string;
+  content: string;
+  createdAt: Date;
+}
+
 export const FOR_YOU_CATEGORY = 'Para Ti';
 
 export const DEFAULT_CATEGORIES = [

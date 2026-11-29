@@ -1,4 +1,4 @@
-import { DEFAULT_AVATAR } from '@/src/core/roble/constants';
+import { resolveAvatarUrl } from '@/src/core/roble/constants';
 import { RobleService } from '@/src/core/roble/service';
 import { AccountType, accountTypeFrom } from '@/src/features/auth/domain/models';
 import { CollaboratorProfile } from '@/src/features/home/domain/models';
@@ -30,7 +30,7 @@ export class ProfileRepository {
     } = {},
   ): Promise<CollaboratorProfile> {
     let name = defaults.name ?? 'Colaborador';
-    let avatarUrl = String(defaults.avatarUrl ?? DEFAULT_AVATAR);
+    let avatarUrl = resolveAvatarUrl(defaults.avatarUrl);
     let career = String(defaults.career ?? 'Estudiante');
     let accountType = defaults.accountType ?? null;
     let skills: string[] = [];
@@ -41,7 +41,8 @@ export class ProfileRepository {
         const profile = await this.roble.findCollaborator(userId);
         if (profile) {
           name = String(profile.name ?? name);
-          avatarUrl = String(profile.avatar_url ?? profile.avatarUrl ?? avatarUrl);
+          avatarUrl =
+            resolveAvatarUrl(profile.avatar_url ?? profile.avatarUrl) || avatarUrl;
           career = String(profile.career ?? career);
           accountType = accountTypeFrom(profile.account_type) ?? accountType;
         }

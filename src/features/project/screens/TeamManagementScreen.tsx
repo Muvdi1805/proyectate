@@ -320,7 +320,7 @@ function ApplicantTile({
   return (
     <View style={styles.applicantCard}>
       <Pressable style={styles.applicantRow} onPress={onProfile}>
-        <Avatar uri={applicant.avatarUrl} size={48} />
+        <Avatar uri={applicant.avatarUrl} name={applicant.name} size={48} />
         <View style={{ flex: 1, marginLeft: 12 }}>
           <Text style={styles.applicantName} numberOfLines={1}>
             {applicant.name}

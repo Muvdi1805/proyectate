@@ -145,7 +145,7 @@ export default function CommunityChallengeDetailScreen({
 
               {/* Author row */}
               <View style={styles.authorRow}>
-                <Avatar url={challenge.authorAvatarUrl} size={38} />
+                <Avatar url={challenge.authorAvatarUrl} name={challenge.authorName} size={38} />
                 <View style={{ marginLeft: 10 }}>
                   <Text style={styles.authorName}>{challenge.authorName}</Text>
                   <Text style={styles.publishedAt}>
@@ -221,7 +221,7 @@ export default function CommunityChallengeDetailScreen({
           }
           renderItem={({ item }) => (
             <View style={styles.contributionCard}>
-              <Avatar url={item.authorAvatarUrl} size={34} />
+              <Avatar url={item.authorAvatarUrl} name={item.authorName} size={34} />
               <View style={styles.contributionBody}>
                 <View style={styles.contribTop}>
                   <Text style={styles.contribAuthor}>{item.authorName}</Text>

@@ -163,7 +163,7 @@ export default function EditProfileScreen({ navigation }: Props) {
                     onError={() => setAvatarError(true)}
                   />
                 ) : (
-                  <Avatar size={92} />
+                  <Avatar name={name} size={92} />
                 )}
                 <Text style={styles.previewName}>{name || 'Tu nombre'}</Text>
                 <Text style={styles.previewCareer}>{career || 'Tu carrera'}</Text>

@@ -78,7 +78,7 @@ export default function AppliedProjectDetailScreen({ navigation, route }: Props)
         <Text style={styles.title}>{project.title}</Text>
 
         <View style={styles.authorRow}>
-          <Avatar uri={project.authorAvatarUrl} size={36} />
+          <Avatar uri={project.authorAvatarUrl} name={project.authorName} size={36} />
           <View style={{ flex: 1, marginLeft: 10 }}>
             <Text style={styles.authorName}>
               Propuesto por {project.authorName}

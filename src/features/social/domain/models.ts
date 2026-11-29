@@ -22,13 +22,33 @@ export interface ConnectionRequest {
   status: 'pending' | 'accepted' | 'declined';
 }
 
+/**
+ * Friendship state between the current user and another person:
+ * - none: no request between them (or the last one was declined)
+ * - pending: I sent a request and they haven't answered
+ * - incoming: they sent me a request and I haven't answered
+ * - connected: a request between us was accepted
+ */
+export type ConnectionStatus = 'none' | 'pending' | 'incoming' | 'connected';
+
 export interface DiscoverPerson {
   id: string;
   name: string;
   career: string;
   avatarUrl: string;
   tags: string[];
-  status: 'none' | 'pending' | 'connected';
+  status: ConnectionStatus;
+}
+
+export interface SocialGraph {
+  /** Everyone except me, each with their status towards me. */
+  people: DiscoverPerson[];
+  /** Accepted friends. */
+  connections: DiscoverPerson[];
+  /** Requests other people sent me, waiting for my answer. */
+  received: ConnectionRequest[];
+  /** People I sent a request to that is still pending. */
+  sent: DiscoverPerson[];
 }
 
 export interface DirectConversation {

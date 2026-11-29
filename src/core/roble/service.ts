@@ -39,9 +39,7 @@ export class RobleService {
   ): Promise<RobleRecord> {
     await this.client.register(email.trim(), password, name.trim(), {
       career,
-      account_type: accountType,
-      avatar_url:
-        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+      account_type: accountType,
     });
     const user = await this.client.login(email.trim(), password);
     this.cachedUser = { ...user, account_type: accountType, career };
@@ -49,9 +47,7 @@ export class RobleService {
     const profile = {
       id: this.currentUserId,
       name: name.trim(),
-      career,
-      avatar_url:
-        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+      career,
     };
     try {
       await this.client.create('collaborator', { ...profile, account_type: accountType });

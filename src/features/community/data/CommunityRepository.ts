@@ -282,23 +282,26 @@ export class CommunityRepository {
       createdAt: new Date(),
     };
 
+    // `validation_post` has no `id` column: Roble assigns `_id` (uuid).
+    // `author_id` is a uuid column, so it is only sent for a real session.
     try {
-      await this.roble.client.create('validation_post', {
-        id: post.id,
-        author_id: post.authorId,
+      const created = await this.roble.client.create('validation_post', {
+        ...(this.roble.currentUserId ? { author_id: this.roble.currentUserId } : {}),
         author_name: post.authorName,
         team_name: post.teamName,
         title: post.title,
         content: post.content,
-        image_url: post.imageUrl,
+        image_url: post.imageUrl ?? null,
         kind: post.kind,
         likes_count: 0,
         comments_count: 0,
-        poll_options: post.pollOptions ? JSON.stringify(post.pollOptions) : null,
+        poll_options: post.pollOptions ?? null,
         created_at: post.createdAt.toISOString(),
       });
+      const robleId = created?._id ?? created?.id;
+      if (robleId) post.id = String(robleId);
     } catch {
-      // fallback
+      // fallback: keep it locally
     }
 
     const current = await this.loadValidations();
@@ -327,6 +330,25 @@ export class CommunityRepository {
     await this.saveValidationsToStorage(next);
 
     return updatedItem ?? current[0];
+  }
+
+  /** Deletes a post. Only its author should call this. */
+  async deleteValidationPost(postId: string): Promise<void> {
+    const current = await this.loadValidations();
+    const post = current.find((item) => item.id === postId);
+    if (post && post.authorId !== this.currentUserId) {
+      throw new Error('Solo puedes eliminar tus propias publicaciones.');
+    }
+
+    try {
+      await this.roble.client.remove('validation_post', postId);
+    } catch {
+      // The post may only exist locally.
+    }
+
+    const next = current.filter((item) => item.id !== postId);
+    this.validationsCache = next;
+    await this.saveValidationsToStorage(next);
   }
 
   async votePoll(postId: string, optionIndex: number): Promise<ValidationPost> {

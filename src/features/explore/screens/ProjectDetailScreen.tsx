@@ -18,6 +18,10 @@ import { TOKENS } from '@/src/core/di/tokens';
 import { shareProject } from '@/src/core/project-share';
 import { colors } from '@/src/core/theme/colors';
 import { useAuth } from '@/src/features/auth/AuthContext';
+import {
+  ProjectCommunityTab,
+  ProjectUpdatesTab,
+} from '@/src/features/explore/components/ProjectPostsTabs';
 import { ExploreRepository } from '@/src/features/explore/data/ExploreRepository';
 import { Project } from '@/src/features/explore/domain/models';
 import { RootStackParamList } from '@/src/navigation/types';
@@ -52,17 +56,22 @@ export default function ProjectDetailScreen({ navigation, route }: Props) {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [bookmarked, setBookmarked] = useState(false);
+  const [isMember, setIsMember] = useState(false);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setProject(null);
     setSelectedRole(null);
-    repository
-      .getProjectById(projectId)
-      .then((loaded) => {
+    setIsMember(false);
+    Promise.all([
+      repository.getProjectById(projectId),
+      repository.isMember(projectId).catch(() => false),
+    ])
+      .then(([loaded, member]) => {
         if (!active) return;
         setProject(loaded);
+        setIsMember(member);
         const firstSkill = loaded.roles.find((role) => role.hasSkill);
         setSelectedRole(firstSkill?.name ?? null);
       })
@@ -137,6 +146,9 @@ export default function ProjectDetailScreen({ navigation, route }: Props) {
   const isOwner =
     (user?.userId || user?.id) &&
     project.authorId === (user?.userId || user?.id);
+  // Only the owner and accepted members can open the board and team chat.
+  const canAccessTeam = !!isOwner || isMember;
+  const myId = user?.userId && user.userId !== 'guest' ? user.userId : '';
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={{ paddingBottom: 40 }}>
@@ -255,7 +267,7 @@ export default function ProjectDetailScreen({ navigation, route }: Props) {
             <View style={styles.membersRow}>
               {project.members.map((member, index) => (
                 <View key={`${member.name}-${index}`} style={styles.member}>
-                  <Avatar uri={member.avatarUrl} size={44} />
+                  <Avatar uri={member.avatarUrl} name={member.name} size={44} />
                   <Text style={styles.memberText} numberOfLines={1}>
                     {member.name}
                   </Text>
@@ -268,6 +280,8 @@ export default function ProjectDetailScreen({ navigation, route }: Props) {
               </View>
             </View>
 
+            {canAccessTeam ? (
+            <>
             {/* TABLERO COLABORATIVO (Activities calendar + tasks + chat!) */}
             <Pressable
               style={styles.workspaceCardBtn}
@@ -332,16 +346,43 @@ export default function ProjectDetailScreen({ navigation, route }: Props) {
                 color="#00897B"
               />
             </Pressable>
+            </>
+            ) : (
+              <View style={styles.lockedCard}>
+                <MaterialCommunityIcons
+                  name="lock-outline"
+                  size={22}
+                  color={colors.muted}
+                />
+                <Text style={styles.lockedText}>
+                  El tablero colaborativo y el chat del equipo están disponibles
+                  solo para los miembros aceptados en este proyecto.
+                </Text>
+              </View>
+            )}
 
             {/* Roles para postularse */}
             <View style={{ marginTop: 24 }}>
               <SectionLabel>ROLES Y HABILIDADES REQUERIDAS</SectionLabel>
             </View>
-            {project.roles.length ? (
+            {project.roles.length && !canAccessTeam ? (
               <Text style={styles.hint}>Elige el rol al que quieres postularte:</Text>
             ) : null}
             <View style={{ marginTop: 12, gap: 10 }}>
               {project.roles.map((role) => {
+                // Owner and members only see the roles; they can't pick one.
+                if (canAccessTeam) {
+                  return (
+                    <View key={role.name} style={[styles.roleRow, styles.roleRowIdle]}>
+                      <MaterialCommunityIcons
+                        name="account-outline"
+                        size={20}
+                        color={colors.muted}
+                      />
+                      <Text style={styles.roleName}>{role.name}</Text>
+                    </View>
+                  );
+                }
                 const selected = role.name === selectedRole;
                 return (
                   <Pressable
@@ -374,49 +415,65 @@ export default function ProjectDetailScreen({ navigation, route }: Props) {
             </View>
           </>
         ) : tab === 'avances' ? (
-          <View style={styles.tabPlaceholder}>
-            <MaterialCommunityIcons
-              name="chart-timeline-variant"
-              size={40}
-              color={colors.primary}
-            />
-            <Text style={styles.placeholderTitle}>Avances del proyecto</Text>
-            <Text style={styles.placeholderDesc}>
-              El equipo publica aquí sus bitácoras, prototipos y resultados.
+          <View>
+            <SectionLabel>AVANCES DEL PROYECTO</SectionLabel>
+            <Text style={[styles.hint, { marginBottom: 14 }]}>
+              {canAccessTeam
+                ? 'Comparte con la comunidad cómo va el proyecto.'
+                : 'El equipo publica aquí sus bitácoras, prototipos y resultados.'}
             </Text>
-            <Pressable
-              style={styles.openBoardBtn}
-              onPress={() =>
-                navigation.navigate('Workspace', {
-                  projectId: project.id,
-                  projectTitle: project.title,
-                  isOwner: !!isOwner,
-                })
-              }
-            >
-              <Text style={styles.openBoardText}>Ver en el tablero colaborativo</Text>
-            </Pressable>
+            <ProjectUpdatesTab
+              repository={repository}
+              projectId={project.id}
+              ownerId={project.authorId}
+              myId={myId}
+              isTeam={canAccessTeam}
+            />
+            {canAccessTeam ? (
+              <Pressable
+                style={[styles.openBoardBtn, { alignSelf: 'center' }]}
+                onPress={() =>
+                  navigation.navigate('Workspace', {
+                    projectId: project.id,
+                    projectTitle: project.title,
+                    isOwner: !!isOwner,
+                  })
+                }
+              >
+                <Text style={styles.openBoardText}>Ver en el tablero colaborativo</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : (
-          <View style={styles.tabPlaceholder}>
-            <MaterialCommunityIcons
-              name="account-group"
-              size={40}
-              color={colors.primary}
-            />
-            <Text style={styles.placeholderTitle}>Comunidad y retroalimentación</Text>
-            <Text style={styles.placeholderDesc}>
-              Conversaciones abiertas y aportes interdisciplinarios de tutores y estudiantes.
+          <View>
+            <SectionLabel>COMUNIDAD Y RETROALIMENTACIÓN</SectionLabel>
+            <Text style={[styles.hint, { marginBottom: 14 }]}>
+              {canAccessTeam
+                ? 'Lee lo que opina la comunidad y responde como equipo.'
+                : 'Deja tu opinión o una idea. El equipo del proyecto puede responderte.'}
             </Text>
+            <ProjectCommunityTab
+              repository={repository}
+              projectId={project.id}
+              ownerId={project.authorId}
+              myId={myId}
+              isTeam={canAccessTeam}
+            />
           </View>
         )}
 
-        {/* Bottom CTA Button */}
+        {/* Bottom CTA Button (only on the Resumen tab) */}
+        {tab === 'resumen' ? (
         <View style={{ marginTop: 28 }}>
           {isOwner ? (
             <View style={styles.ownerBadge}>
               <MaterialCommunityIcons name="star" size={20} color="#FFAA00" />
               <Text style={styles.ownerText}>Eres el creador de este proyecto</Text>
+            </View>
+          ) : isMember ? (
+            <View style={styles.ownerBadge}>
+              <MaterialCommunityIcons name="account-check" size={20} color="#2E7D32" />
+              <Text style={styles.ownerText}>Eres parte del equipo</Text>
             </View>
           ) : project.requestedToJoin ? (
             <OutlineButton
@@ -440,6 +497,7 @@ export default function ProjectDetailScreen({ navigation, route }: Props) {
             />
           )}
         </View>
+        ) : null}
       </View>
     </ScrollView>
   );
@@ -611,6 +669,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#B2DFDB',
     gap: 14,
+  },
+  lockedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.white,
+    borderRadius: 20,
+    padding: 16,
+    marginTop: 22,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 12,
+  },
+  lockedText: {
+    flex: 1,
+    fontSize: 12.5,
+    color: colors.muted,
+    lineHeight: 18,
   },
   workspaceIconBox: {
     width: 44,

@@ -253,7 +253,7 @@ export default function ExploreScreen({ navigation }: Props) {
             {hasUnreadMessages ? <View style={styles.notificationDot} /> : null}
           </Pressable>
           <Pressable onPress={() => navigation.navigate('Profile')}>
-            <Avatar url={avatarUrl} size={36} />
+            <Avatar url={avatarUrl} name={user?.name} size={36} />
           </Pressable>
         </View>
       </View>
@@ -483,7 +483,7 @@ function ChallengeCard({
 
       <View style={styles.challengeFooter}>
         <View style={styles.challengeAuthor}>
-          <Avatar url={challenge.authorAvatarUrl} size={24} />
+          <Avatar url={challenge.authorAvatarUrl} name={challenge.authorName} size={24} />
           <Text style={styles.authorNameText}>{challenge.authorName}</Text>
         </View>
         <View style={styles.likesPill}>

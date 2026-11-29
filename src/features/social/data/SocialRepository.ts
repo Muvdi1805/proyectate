@@ -5,10 +5,11 @@ import { RobleRecord } from '@/src/core/roble/client';
 import { RobleService } from '@/src/core/roble/service';
 import { generateUuidV4 } from '@/src/core/uuid';
 import {
-  ConnectionRequest,
+  ConnectionStatus,
   DirectConversation,
   DirectMessage,
   DiscoverPerson,
+  SocialGraph,
   SocialNotification,
   connectionRequestFromJson,
 } from '../domain/models';
@@ -16,7 +17,6 @@ import {
 const CONNECTION_REQUEST_TABLE = 'connection_request';
 const DIRECT_MESSAGE_TABLE = 'direct_message';
 const DIRECT_MESSAGES_STORAGE_KEY = '@proyectate_direct_messages';
-const CONNECTED_USERS_KEY = '@proyectate_connected_users';
 
 export class SocialRepository {
   private messagesMemory: Map<string, DirectMessage[]> = new Map();
@@ -169,102 +169,174 @@ export class SocialRepository {
   }
 
   // ----------------------------------------------------
-  // CONEXIONES Y PERSONAS
+  // CONEXIONES (AMISTADES)
+  //
+  // Todo sale de la tabla `connection_request` en Roble:
+  //   sender_id    (texto)  quien envía la solicitud
+  //   recipient_id (texto)  quien la recibe
+  //   status       (texto)  'pending' | 'accepted' | 'declined'
+  //   created_at   (texto)  fecha ISO
+  // Dos personas son amigas si existe una fila 'accepted' entre ellas,
+  // en cualquier dirección.
   // ----------------------------------------------------
 
-  private async getConnectedUserIds(): Promise<Set<string>> {
-    try {
-      const raw = await AsyncStorage.getItem(CONNECTED_USERS_KEY);
-      return new Set<string>(raw ? JSON.parse(raw) : []);
-    } catch {
-      return new Set();
+  /** Rows where I am the sender or the recipient. */
+  private async readMyConnectionRows(userId: string): Promise<RobleRecord[]> {
+    const [sent, received] = await Promise.all([
+      this.roble.client.read(CONNECTION_REQUEST_TABLE, { sender_id: userId }),
+      this.roble.client.read(CONNECTION_REQUEST_TABLE, { recipient_id: userId }),
+    ]);
+    const seen = new Set<string>();
+    return [...sent, ...received].filter((row) => {
+      const id = String(row._id ?? row.id ?? '');
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  }
+
+  /** Status towards every other user, based on my connection rows. */
+  private statusByPerson(
+    rows: RobleRecord[],
+    userId: string,
+  ): Map<string, ConnectionStatus> {
+    const rank: Record<ConnectionStatus, number> = {
+      none: 0,
+      pending: 1,
+      incoming: 1,
+      connected: 2,
+    };
+    const result = new Map<string, ConnectionStatus>();
+    for (const row of rows) {
+      const sender = String(row.sender_id ?? '');
+      const recipient = String(row.recipient_id ?? '');
+      const other = sender === userId ? recipient : sender;
+      if (!other || other === userId) continue;
+
+      const status = String(row.status ?? 'pending');
+      let next: ConnectionStatus = 'none';
+      if (status === 'accepted') next = 'connected';
+      else if (status === 'pending') next = sender === userId ? 'pending' : 'incoming';
+
+      const current = result.get(other) ?? 'none';
+      if (rank[next] > rank[current]) result.set(other, next);
     }
+    return result;
   }
 
-  async getDiscoverPeople(): Promise<DiscoverPerson[]> {
-    const myId = this.roble.currentUserId;
-    try {
-      const [collaboratorRows, myConnections] = await Promise.all([
-        this.roble.client.read('collaborator'),
-        this.getConnectedUserIds(),
-      ]);
-
-      const others = (collaboratorRows || []).filter((r) => {
-        const id = String(r.id ?? r._id ?? '');
-        return id && id !== myId;
-      });
-
-      return others.map((r) => {
-        const id = String(r.id ?? r._id ?? '');
-        return {
-          id,
-          name: String(r.name ?? 'Usuario'),
-          career: String(r.career ?? 'Estudiante'),
-          avatarUrl: r.avatar_url ? String(r.avatar_url) : DEFAULT_AVATAR,
-          tags: r.career ? [String(r.career)] : ['Comunidad'],
-          status: myConnections.has(id) ? 'connected' : 'none',
-        };
-      });
-    } catch {
-      return [];
-    }
-  }
-
-  async getAcceptedConnections(): Promise<DiscoverPerson[]> {
-    const all = await this.getDiscoverPeople();
-    return all.filter((p) => p.status === 'connected');
-  }
-
-  async getConnectionRequests(): Promise<ConnectionRequest[]> {
+  /** Loads people, friends and pending requests in one go. */
+  async getSocialGraph(): Promise<SocialGraph> {
     const userId = this.roble.currentUserId;
-    if (!userId) return [];
-    try {
-      const rows = await this.roble.client.read(CONNECTION_REQUEST_TABLE, {
-        recipient_id: userId,
-      });
-      if (rows && rows.length > 0) {
-        const requests = await Promise.all(rows.map((row) => this.enrichRequest(row)));
-        return requests.filter((request) => request.status === 'pending');
-      }
-    } catch {
-      // fallback
+    const empty: SocialGraph = { people: [], connections: [], received: [], sent: [] };
+    if (!userId) return empty;
+
+    const [collaboratorRows, connectionRows] = await Promise.all([
+      this.roble.client.read('collaborator').catch(() => [] as RobleRecord[]),
+      this.readMyConnectionRows(userId).catch(() => [] as RobleRecord[]),
+    ]);
+
+    const profiles = new Map<string, RobleRecord>();
+    for (const row of collaboratorRows) {
+      const id = String(row.id ?? row._id ?? '');
+      if (id && !profiles.has(id)) profiles.set(id, row);
     }
-    return [];
+
+    const statuses = this.statusByPerson(connectionRows, userId);
+
+    const people: DiscoverPerson[] = [];
+    for (const [id, row] of profiles) {
+      if (id === userId) continue;
+      people.push({
+        id,
+        name: String(row.name ?? 'Usuario'),
+        career: String(row.career ?? 'Estudiante'),
+        avatarUrl: row.avatar_url ? String(row.avatar_url) : DEFAULT_AVATAR,
+        tags: row.career ? [String(row.career)] : ['Comunidad'],
+        status: statuses.get(id) ?? 'none',
+      });
+    }
+
+    const received = connectionRows
+      .filter(
+        (row) =>
+          String(row.recipient_id ?? '') === userId &&
+          String(row.status ?? 'pending') === 'pending' &&
+          statuses.get(String(row.sender_id ?? '')) === 'incoming',
+      )
+      .map((row) =>
+        connectionRequestFromJson(row, profiles.get(String(row.sender_id ?? ''))),
+      );
+
+    return {
+      people,
+      connections: people.filter((person) => person.status === 'connected'),
+      received,
+      sent: people.filter((person) => person.status === 'pending'),
+    };
+  }
+
+  /**
+   * Sends a friend request. If that person already sent me one, it is
+   * accepted instead of creating a duplicate.
+   */
+  async createConnectionRequest(recipientId: string): Promise<ConnectionStatus> {
+    const userId = this.roble.currentUserId;
+    if (!userId) throw new Error('Usuario no autenticado');
+    if (recipientId === userId) throw new Error('No puedes conectarte contigo mismo');
+
+    const rows = await this.readMyConnectionRows(userId);
+    const between = rows.filter((row) => {
+      const s = String(row.sender_id ?? '');
+      const r = String(row.recipient_id ?? '');
+      return (s === userId && r === recipientId) || (s === recipientId && r === userId);
+    });
+
+    const current = this.statusByPerson(between, userId).get(recipientId) ?? 'none';
+    if (current === 'connected' || current === 'pending') return current;
+
+    if (current === 'incoming') {
+      const incoming = between.find(
+        (row) =>
+          String(row.sender_id ?? '') === recipientId &&
+          String(row.status ?? '') === 'pending',
+      );
+      const id = String(incoming?._id ?? incoming?.id ?? '');
+      if (id) {
+        await this.roble.client.update(CONNECTION_REQUEST_TABLE, id, {
+          status: 'accepted',
+        });
+        return 'connected';
+      }
+    }
+
+    await this.roble.client.create(CONNECTION_REQUEST_TABLE, {
+      sender_id: userId,
+      recipient_id: recipientId,
+      status: 'pending',
+      created_at: new Date().toISOString(),
+    });
+    return 'pending';
   }
 
   async respondToConnectionRequest(
     requestId: string,
     status: 'accepted' | 'declined',
   ): Promise<void> {
-    try {
-      await this.roble.client.update(CONNECTION_REQUEST_TABLE, requestId, { status });
-    } catch {
-      // ignore
-    }
-
-    if (status === 'accepted') {
-      try {
-        const raw = await AsyncStorage.getItem(CONNECTED_USERS_KEY);
-        const set = new Set<string>(raw ? JSON.parse(raw) : []);
-        set.add(requestId);
-        await AsyncStorage.setItem(CONNECTED_USERS_KEY, JSON.stringify([...set]));
-      } catch {
-        // ignore
-      }
-    }
+    await this.roble.client.update(CONNECTION_REQUEST_TABLE, requestId, { status });
   }
 
-  async createConnectionRequest(recipientId: string): Promise<void> {
-    const senderId = this.roble.currentUserId || 'guest';
-    try {
-      await this.roble.client.create(CONNECTION_REQUEST_TABLE, {
-        sender_id: senderId,
-        recipient_id: recipientId,
-        status: 'pending',
-        created_at: new Date().toISOString(),
-      });
-    } catch {
-      // fallback
+  /** Withdraws a pending request I sent to that person. */
+  async cancelConnectionRequest(recipientId: string): Promise<void> {
+    const userId = this.roble.currentUserId;
+    if (!userId) throw new Error('Usuario no autenticado');
+    const rows = await this.roble.client.read(CONNECTION_REQUEST_TABLE, {
+      sender_id: userId,
+      recipient_id: recipientId,
+    });
+    for (const row of rows) {
+      if (String(row.status ?? '') !== 'pending') continue;
+      const id = String(row._id ?? row.id ?? '');
+      if (id) await this.roble.client.remove(CONNECTION_REQUEST_TABLE, id);
     }
   }
 
@@ -443,9 +515,4 @@ export class SocialRepository {
     return msg;
   }
 
-  private async enrichRequest(row: RobleRecord): Promise<ConnectionRequest> {
-    const senderId = String(row.sender_id ?? row.senderId ?? '');
-    const profile = senderId ? await this.roble.findCollaborator(senderId) : null;
-    return connectionRequestFromJson(row, profile);
-  }
 }

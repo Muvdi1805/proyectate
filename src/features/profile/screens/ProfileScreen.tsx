@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -17,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useDI } from '@/src/core/di/DIProvider';
 import { TOKENS } from '@/src/core/di/tokens';
+import { resolveAvatarUrl } from '@/src/core/roble/constants';
 import { colors, cardShadow } from '@/src/core/theme/colors';
 import { useAuth } from '@/src/features/auth/AuthContext';
 import { ACCOUNT_TYPE_LABEL } from '@/src/features/auth/domain/models';
@@ -240,7 +242,14 @@ export default function ProfileScreen({ navigation }: Props) {
           <View style={styles.heroBody}>
             <View style={styles.avatarRow}>
               <View style={styles.avatarInitialsBox}>
-                <Text style={styles.avatarInitialsText}>{initials}</Text>
+                {resolveAvatarUrl(profile?.avatarUrl) ? (
+                  <Image
+                    source={{ uri: resolveAvatarUrl(profile?.avatarUrl) }}
+                    style={styles.avatarImage}
+                  />
+                ) : (
+                  <Text style={styles.avatarInitialsText}>{initials}</Text>
+                )}
               </View>
 
               <Pressable
@@ -541,6 +550,11 @@ const styles = StyleSheet.create({
     borderColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
   },
   avatarInitialsText: {
     fontSize: 26,
