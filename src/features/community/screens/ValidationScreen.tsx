@@ -213,14 +213,17 @@ export default function ValidationScreen({ navigation }: Props) {
           result.error !== 'Selección cancelada.' &&
           result.error !== 'Captura cancelada.'
         ) {
-          Alert.alert('Error al subir imagen', result.error);
+          showError('Error al subir imagen', result.error);
         }
       } finally {
         setUploadingPostImage(false);
       }
     };
 
-    if (Platform.OS === 'ios') {
+    // Alert/ActionSheet with buttons don't exist on web: open the file picker.
+    if (Platform.OS === 'web') {
+      doUpload('gallery');
+    } else if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
         { options: ['Cancelar', 'Elegir de la galería', 'Tomar foto'], cancelButtonIndex: 0 },
         (idx) => {

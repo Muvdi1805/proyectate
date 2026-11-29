@@ -20,6 +20,7 @@ import { pickAndUploadImage, takeAndUploadPhoto } from '@/src/core/cloudinary/up
 
 import { useDI } from '@/src/core/di/DIProvider';
 import { TOKENS } from '@/src/core/di/tokens';
+import { resolveAvatarUrl } from '@/src/core/roble/constants';
 import { colors, cardShadow } from '@/src/core/theme/colors';
 import { AccountTypePicker } from '@/src/features/auth/AccountTypePicker';
 import { ACCOUNT_TYPE_LABEL, AccountType } from '@/src/features/auth/domain/models';
@@ -78,15 +79,19 @@ export default function EditProfileScreen({ navigation }: Props) {
         if (result.success) {
           setAvatarUrl(result.url);
           setAvatarError(false);
+          showSuccess('Foto cargada', 'Toca "Guardar cambios" para actualizar tu perfil.');
         } else if (result.error !== 'Selección cancelada.' && result.error !== 'Captura cancelada.') {
-          Alert.alert('Error al subir imagen', result.error);
+          showError('Error al subir imagen', result.error);
         }
       } finally {
         setUploadingAvatar(false);
       }
     };
 
-    if (Platform.OS === 'ios') {
+    // Alert/ActionSheet with buttons don't exist on web: open the file picker.
+    if (Platform.OS === 'web') {
+      doUpload('gallery');
+    } else if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
         { options: ['Cancelar', 'Elegir de la galería', 'Tomar foto'], cancelButtonIndex: 0 },
         (idx) => {
@@ -241,14 +246,28 @@ export default function EditProfileScreen({ navigation }: Props) {
                     </Text>
                     <Text style={styles.avatarPickerHint}>
                       {avatarUrl && !avatarError
-                        ? 'Foto cargada desde Cloudinary ✓'
-                        : 'Galería o cámara · Se sube automáticamente'}
+                        ? 'Foto lista ✓ · Toca para cambiarla'
+                        : Platform.OS === 'web'
+                          ? 'Elige una imagen de tu computador'
+                          : 'Galería o cámara · Se sube automáticamente'}
                     </Text>
                   </View>
                   {!uploadingAvatar && (
                     <MaterialCommunityIcons name="chevron-right" size={20} color={colors.disabled} />
                   )}
                 </Pressable>
+                {resolveAvatarUrl(avatarUrl) && !uploadingAvatar ? (
+                  <Pressable
+                    style={styles.removePhotoBtn}
+                    onPress={() => {
+                      setAvatarUrl('');
+                      setAvatarError(false);
+                    }}
+                  >
+                    <MaterialCommunityIcons name="trash-can-outline" size={16} color={colors.error} />
+                    <Text style={styles.removePhotoText}>Quitar foto</Text>
+                  </Pressable>
+                ) : null}
               </View>
 
               <GradientButton
@@ -336,6 +355,18 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: colors.text,
+  },
+  removePhotoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    marginTop: 12,
+  },
+  removePhotoText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.error,
   },
   avatarPickerHint: {
     marginTop: 3,

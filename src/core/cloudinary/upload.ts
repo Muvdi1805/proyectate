@@ -1,4 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
+import { Platform } from 'react-native';
 
 const CLOUD_NAME = 'lpalvres';
 const UPLOAD_PRESET = 'proyectate';
@@ -9,8 +10,49 @@ export type ImageUploadResult =
   | { success: false; error: string };
 
 /**
- * Opens the device photo library, lets the user pick an image,
- * uploads it to Cloudinary (unsigned), and returns the secure URL.
+ * Uploads a picked image to Cloudinary (unsigned preset) and returns its URL.
+ * On native, FormData takes a `{ uri, type, name }` object; on web the picker
+ * returns a blob:/data: URI that has to be turned into a real Blob first.
+ */
+async function uploadAsset(
+  asset: ImagePicker.ImagePickerAsset,
+  fallbackName: string,
+): Promise<ImageUploadResult> {
+  try {
+    const type = asset.mimeType ?? 'image/jpeg';
+    const name = asset.fileName ?? fallbackName;
+    const formData = new FormData();
+
+    if (Platform.OS === 'web') {
+      const blob = asset.file ?? (await (await fetch(asset.uri)).blob());
+      formData.append('file', blob, name);
+    } else {
+      formData.append('file', { uri: asset.uri, type, name } as unknown as Blob);
+    }
+    formData.append('upload_preset', UPLOAD_PRESET);
+
+    const response = await fetch(UPLOAD_URL, { method: 'POST', body: formData });
+    if (!response.ok) {
+      const text = await response.text();
+      return { success: false, error: `Error Cloudinary: ${text}` };
+    }
+
+    const data = (await response.json()) as { secure_url?: string };
+    if (!data.secure_url) {
+      return { success: false, error: 'Cloudinary no devolvió la URL de la imagen.' };
+    }
+    return { success: true, url: data.secure_url };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Error al subir la imagen.',
+    };
+  }
+}
+
+/**
+ * Opens the photo library, lets the user pick an image, uploads it to
+ * Cloudinary and returns the secure URL.
  */
 export async function pickAndUploadImage(
   options: {
@@ -18,7 +60,6 @@ export async function pickAndUploadImage(
     quality?: number;
   } = {},
 ): Promise<ImageUploadResult> {
-  // 1. Request permission
   const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (status !== 'granted') {
     return {
@@ -27,7 +68,6 @@ export async function pickAndUploadImage(
     };
   }
 
-  // 2. Open image picker
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
     allowsEditing: true,
@@ -39,40 +79,11 @@ export async function pickAndUploadImage(
     return { success: false, error: 'Selección cancelada.' };
   }
 
-  const asset = result.assets[0];
-
-  // 3. Upload to Cloudinary via unsigned upload preset
-  try {
-    const formData = new FormData();
-    formData.append('file', {
-      uri: asset.uri,
-      type: asset.mimeType ?? 'image/jpeg',
-      name: asset.fileName ?? `upload_${Date.now()}.jpg`,
-    } as unknown as Blob);
-    formData.append('upload_preset', UPLOAD_PRESET);
-
-    const response = await fetch(UPLOAD_URL, {
-      method: 'POST',
-      body: formData,
-    });
-
-    if (!response.ok) {
-      const text = await response.text();
-      return { success: false, error: `Error Cloudinary: ${text}` };
-    }
-
-    const data = await response.json() as { secure_url: string };
-    return { success: true, url: data.secure_url };
-  } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : 'Error al subir la imagen.',
-    };
-  }
+  return uploadAsset(result.assets[0], `upload_${Date.now()}.jpg`);
 }
 
 /**
- * Opens the camera, takes a photo, uploads it to Cloudinary, and returns the URL.
+ * Opens the camera, takes a photo, uploads it to Cloudinary and returns the URL.
  */
 export async function takeAndUploadPhoto(
   options: {
@@ -98,33 +109,5 @@ export async function takeAndUploadPhoto(
     return { success: false, error: 'Captura cancelada.' };
   }
 
-  const asset = result.assets[0];
-
-  try {
-    const formData = new FormData();
-    formData.append('file', {
-      uri: asset.uri,
-      type: asset.mimeType ?? 'image/jpeg',
-      name: `photo_${Date.now()}.jpg`,
-    } as unknown as Blob);
-    formData.append('upload_preset', UPLOAD_PRESET);
-
-    const response = await fetch(UPLOAD_URL, {
-      method: 'POST',
-      body: formData,
-    });
-
-    if (!response.ok) {
-      const text = await response.text();
-      return { success: false, error: `Error Cloudinary: ${text}` };
-    }
-
-    const data = await response.json() as { secure_url: string };
-    return { success: true, url: data.secure_url };
-  } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : 'Error al subir la foto.',
-    };
-  }
+  return uploadAsset(result.assets[0], `photo_${Date.now()}.jpg`);
 }
